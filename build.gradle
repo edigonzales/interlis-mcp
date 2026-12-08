@@ -1,10 +1,11 @@
 plugins {
     id 'java'
+    id 'maven-publish'
     id 'org.springframework.boot' version '4.1.1'
 }
 
 group = 'ch.so.agi'
-version = providers.environmentVariable('IMAGE_VERSION').getOrElse('0.0.LOCALBUILD')
+version = '0.1.0-SNAPSHOT'
 def serverVersion = version.toString()
 
 java {
@@ -74,6 +75,28 @@ tasks.named('bootJar') {
     from('LICENSE') { into 'META-INF' }
 }
 
+publishing {
+    publications {
+        executable(MavenPublication) {
+            // Publish the tested file restored by CI without running bootJar again.
+            artifact(tasks.named('bootJar').get().archiveFile.get().asFile) {
+                classifier = 'boot'
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'interlisGuruSnapshots'
+            url = uri('https://jars.interlis.guru/snapshots/')
+            authentication { basic(org.gradle.authentication.http.BasicAuthentication) }
+            credentials {
+                username = providers.environmentVariable('MAVEN_USERNAME').orNull
+                password = providers.environmentVariable('MAVEN_PASSWORD').orNull
+            }
+        }
+    }
+}
+
 tasks.named('bootRun') { standardInput = System.in }
 
 tasks.register('e2eTest', Test) {
@@ -83,7 +106,6 @@ tasks.register('e2eTest', Test) {
     testClassesDirs = sourceSets.e2e.output.classesDirs
     classpath = sourceSets.e2e.runtimeClasspath
     shouldRunAfter tasks.test
-    systemProperty 'expectedProjectVersion', serverVersion
 }
 
 tasks.register('buildImage', Exec) {
@@ -96,6 +118,6 @@ tasks.register('buildImage', Exec) {
     }
     def commit = revision.result.get().exitValue == 0 ? revision.standardOutput.asText.get().trim() : 'unknown'
     commandLine 'docker', 'build', '-f', 'docker/Dockerfile',
-        '-t', "sogis/interlis-mcp:${serverVersion}", '-t', 'sogis/interlis-mcp:latest',
+        '-t', 'sogis/interlis-mcp:latest',
         '--build-arg', "IMAGE_VERSION=${serverVersion}", '--build-arg', "GIT_COMMIT=${commit}", '.'
 }

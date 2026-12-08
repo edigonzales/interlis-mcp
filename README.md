@@ -24,6 +24,11 @@ Der Einstieg mit VS Code führt von der Client-Konfiguration bis zum ersten Comp
 
 Voraussetzung ist Java 21.
 
+Lade für `0.1.0-SNAPSHOT` die neueste zeitgestempelte `-boot.jar` herunter und
+starte sie mit `java -jar <Dateiname>`. [Fat JAR auf jars.interlis.guru](https://jars.interlis.guru/#/snapshots/ch/so/agi/interlis-mcp/0.1.0-SNAPSHOT)
+
+Für einen lokalen Build:
+
 ```bash
 ./gradlew bootJar
 java -jar build/libs/interlis-mcp.jar

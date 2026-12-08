@@ -9,15 +9,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
-env:
-  IMAGE_VERSION: 0.0.${{ github.run_number }}-${{ github.run_attempt }}
+  # Pull requests use the verify job's single-pending queue.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  queue: max
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: ${{ github.workflow }}-verify-${{ github.ref }}
+    outputs:
+      image-version: ${{ steps.jar-version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -26,11 +28,21 @@ jobs:
           java-version: '21'
           cache: gradle
       - run: ./gradlew --no-daemon clean check e2eTest bootJar
+      - name: Read the server version from the tested JAR
+        id: jar-version
+        shell: bash
+        run: |
+          version=$(unzip -p build/libs/interlis-mcp.jar META-INF/MANIFEST.MF |
+            awk -F ': ' '$1 == "Implementation-Version" { sub(/\r$/, "", $2); print $2 }')
+          test -n "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
       - name: Smoke test each container architecture over HTTP
         shell: bash
+        env:
+          IMAGE_VERSION: ${{ steps.jar-version.outputs.version }}
         run: |
           for arch in amd64 arm64; do
             docker buildx build --platform "linux/$arch" --load -f docker/Dockerfile -t interlis-mcp:ci \
@@ -51,13 +63,35 @@ jobs:
           name: interlis-mcp-jar
           path: build/libs/interlis-mcp.jar
           if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: test-reports
           path: build/reports/
 
-  publish:
+  publish-jar:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: interlis-mcp-jar
+          path: build/libs
+      - name: Publish the tested Fat JAR to jars.interlis.guru
+        env:
+          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
+        run: ./gradlew --no-daemon publishExecutablePublicationToInterlisGuruSnapshotsRepository
+
+  publish-image:
     needs: verify
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
@@ -91,11 +125,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            docker.io/sogis/interlis-mcp:${{ env.IMAGE_VERSION }}
             docker.io/sogis/interlis-mcp:latest
-            ghcr.io/${{ github.repository }}:${{ env.IMAGE_VERSION }}
             ghcr.io/${{ github.repository }}:latest
           build-args: |
-            IMAGE_VERSION=${{ env.IMAGE_VERSION }}
+            IMAGE_VERSION=${{ needs.verify.outputs.image-version }}
             GIT_COMMIT=${{ github.sha }}
             SOURCE_REPOSITORY=${{ github.server_url }}/${{ github.repository }}
