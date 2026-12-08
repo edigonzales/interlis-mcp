@@ -119,7 +119,9 @@ Test-Streams den gemeinsam verwendeten Kontext offen lässt.
 
 `interlis.mcp.model-repositories` konfiguriert die ili2c-/ilivalidator-Repositories einmal pro Server. Öffentliche Tools nehmen keinen Repository-Override pro Aufruf entgegen. Per Environment kann die Property als `INTERLIS_MCP_MODEL_REPOSITORIES` gesetzt werden.
 
-Die Serverversion wird beim `processResources` aus `project.version` in `application.properties` eingesetzt. Lokale Builds verwenden `0.0.LOCALBUILD`. In GitHub Actions legt `IMAGE_VERSION` die Serverversion und den Image-Tag fest.
+Die Serverversion ist in Gradle auf `0.1.0-SNAPSHOT` gesetzt. `processResources`
+übernimmt `project.version` in `application.properties`. Das OCI-Versionslabel
+der CI-Images stammt aus dem Manifest des getesteten JARs.
 
 ## Tests
 
@@ -197,10 +199,13 @@ Der Workflow prüft Pull Requests, Pushes nach `main` und manuelle Läufe.
 
 Die HTTP-Probe startet Container für `linux/amd64` und `linux/arm64`, prüft
 `/mcp` und führt parallele Toolaufrufe mit unterschiedlichen Ergebnissen aus.
-Nach erfolgreicher Prüfung verwendet der Publish-Job das JAR aus diesem Lauf.
-Nur Main-Pushes und manuelle Läufe auf `main` veröffentlichen via Buildx
-Versions- und `latest`-Tags für beide Architekturen auf Docker Hub und GHCR.
-Registry-Zugangsdaten stehen ausschliesslich diesem Job zur Verfügung.
+Nach erfolgreicher Prüfung verwenden beide Publish-Jobs das JAR aus diesem
+Lauf. Ein Push auf `main` publiziert einen zeitgestempelten Maven-Snapshot
+`ch.so.agi:interlis-mcp:0.1.0-SNAPSHOT` mit dem Klassifikator `boot` auf
+[jars.interlis.guru](https://jars.interlis.guru/#/snapshots/ch/so/agi/interlis-mcp/0.1.0-SNAPSHOT).
+Pushes und manuelle Läufe auf `main` veröffentlichen auf Docker Hub und GHCR
+jeweils `latest` für beide Architekturen. Die Zugangsdaten stehen nur den
+entsprechenden Publikationsschritten zur Verfügung.
 
 ## Neues Tool hinzufügen
 
